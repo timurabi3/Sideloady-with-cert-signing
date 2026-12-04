@@ -35,7 +35,7 @@ This mod adds a native **Apple Developer Certificate (`.p12` + `.mobileprovision
 
 ## Download & Install (`.app`)
 
-> **v1.1.0 is built on Sideloadly 0.80 and ships with Sideloadly's self-updater disabled**, so the app can no longer replace itself with a stock Sideloadly build. The older v1.0.x downloads were based on 0.72 and broke on first launch when the updater kicked in.
+> **v1.1.1 is built on Sideloadly 0.80 and ships with Sideloadly's self-updater disabled**, so the app can no longer replace itself with a stock Sideloadly build. It also signs large IPAs roughly twice as fast (zsign compression level 1 instead of 6). The older v1.0.x downloads were based on 0.72 and broke on first launch when the updater kicked in.
 
 ### Option 1 — Installer package (recommended)
 

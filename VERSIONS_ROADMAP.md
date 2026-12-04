@@ -7,7 +7,7 @@
 
 | # | Version | Status | Notes |
 |---|---------|--------|-------|
-| 1 | **macOS (Intel binary, runs on Silicon via Rosetta 2)** | ✅ **SHIPPED — v1.1.0** | Built on **Sideloadly 0.80** with the native `libslcert.dylib` engine and the self-updater stubbed out. Works on Intel Macs AND Apple Silicon (M1–M5) through Rosetta 2. |
+| 1 | **macOS (Intel binary, runs on Silicon via Rosetta 2)** | ✅ **SHIPPED — v1.1.1** | Built on **Sideloadly 0.80** with the native `libslcert.dylib` engine and the self-updater stubbed out. Works on Intel Macs AND Apple Silicon (M1–M5) through Rosetta 2. |
 | 2 | **macOS Apple Silicon (native arm64)** | ⛔ **BLOCKED — waiting on upstream** | Sideloadly itself has NO arm64/universal build (verified: installed v0.72 is x86_64-only; sideloadly.io changelog has zero arm64 mentions — all "Apple Silicon" entries are about sideloading ONTO M-series Macs). We cannot create a Silicon-native version of a closed-source Intel app. |
 | 3 | **Windows 10/11** | ⛔ **BLOCKED — needs new engineering** | Official Sideloadly for Windows exists, but our cert-signing feature is a macOS dylib injection (proxy dylib + Python hook + Qt5 symbol binding). A Windows port needs a different injection mechanism designed from scratch. Later project. |
 
@@ -17,6 +17,12 @@ On Apple Silicon Macs (Timur's is an **M5**), macOS shows this warning dialog wh
 Intel app launches. It means Rosetta 2 will be removed in some FUTURE macOS release.
 The app **runs perfectly fine today** — v1.0.2 was built, launched, and tested on the M5.
 No reinstall is ever needed because of this dialog.
+
+## v1.1.1 — faster certificate signing (2026-12-04)
+
+zsign now runs at compression level **1** instead of 6. Measured on the 374 MB Instagram IPA:
+221 s → 92 s signing, output 381 MB → 399 MB. Level 0 is faster still but produces a 753 MB IPA,
+which shifts the cost into the device transfer.
 
 ## Hard rules for agents (violating these broke the app once before)
 
@@ -60,7 +66,7 @@ No reinstall is ever needed because of this dialog.
    Verify a rebuild by launching it for 3+ minutes and confirming it opens **no** connection
    to `sideloadly.io` and shows no "Installing new version..." dialog.
 
-## Current build & release flow (v1.1.0, Sideloady 0.80 base)
+## Current build & release flow (v1.1.1, Sideloady 0.80 base)
 
 Two artifacts are published per release:
 
@@ -90,5 +96,5 @@ is required for any new base version, otherwise the dylib logs
 `code addresses out of range` / `engine slot %s does not match this build` and stays disabled.
 
 Website: `sideloadlycert.de` (pi-voice, self-hosted at `/download/`). Use **versioned filenames**
-(`Sideloadly-Cert-Installer-v1.1.0.pkg`) — Cloudflare caches `/download/` for 4 h, so reusing a
+(`Sideloadly-Cert-Installer-v1.1.1.pkg`) — Cloudflare caches `/download/` for 4 h, so reusing a
 filename serves the previous build to new visitors.
