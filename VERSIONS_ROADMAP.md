@@ -7,7 +7,7 @@
 
 | # | Version | Status | Notes |
 |---|---------|--------|-------|
-| 1 | **macOS (Intel binary, runs on Silicon via Rosetta 2)** | ✅ **SHIPPED — v1.1.1** | Built on **Sideloadly 0.80** with the native `libslcert.dylib` engine and the self-updater stubbed out. Works on Intel Macs AND Apple Silicon (M1–M5) through Rosetta 2. |
+| 1 | **macOS (Intel binary, runs on Silicon via Rosetta 2)** | ✅ **SHIPPED — v1.1.2** | Built on **Sideloadly 0.80** with the native `libslcert.dylib` engine and the self-updater stubbed out. Works on Intel Macs AND Apple Silicon (M1–M5) through Rosetta 2. |
 | 2 | **macOS Apple Silicon (native arm64)** | ⛔ **BLOCKED — waiting on upstream** | Sideloadly itself has NO arm64/universal build (verified: installed v0.72 is x86_64-only; sideloadly.io changelog has zero arm64 mentions — all "Apple Silicon" entries are about sideloading ONTO M-series Macs). We cannot create a Silicon-native version of a closed-source Intel app. |
 | 3 | **Windows 10/11** | ⛔ **BLOCKED — needs new engineering** | Official Sideloadly for Windows exists, but our cert-signing feature is a macOS dylib injection (proxy dylib + Python hook + Qt5 symbol binding). A Windows port needs a different injection mechanism designed from scratch. Later project. |
 
@@ -17,6 +17,20 @@ On Apple Silicon Macs (Timur's is an **M5**), macOS shows this warning dialog wh
 Intel app launches. It means Rosetta 2 will be removed in some FUTURE macOS release.
 The app **runs perfectly fine today** — v1.0.2 was built, launched, and tested on the M5.
 No reinstall is ever needed because of this dialog.
+
+## v1.1.2 — progress reporting (2026-12-04)
+
+The GUI progress bar used to stay at **0 %** for a whole certificate run while the console
+already showed `Done.` (v1.1.1 shipped the engine from 2026-11-30, which had no progress
+reporting). Fixed in `src/slcert/native`:
+
+- `SLRunSigner` reports `Unpacking: N%` / `Packing: N%` while zsign runs (text + percent
+  events flowing through the host's progress callback).
+- The final install stages are renamed with an `Install - ` prefix, because Sideloadly
+  skips a stage name it has already shown at 100 % (the unsigned export pass used the
+  same names, so the install bar stood still).
+- A real iPhone install (USB) was used to verify: bar reaches 100 %, window returns to
+  idle with the IPA hash and the Start button re-enabled.
 
 ## v1.1.1 — faster certificate signing (2026-12-04)
 
@@ -66,7 +80,7 @@ which shifts the cost into the device transfer.
    Verify a rebuild by launching it for 3+ minutes and confirming it opens **no** connection
    to `sideloadly.io` and shows no "Installing new version..." dialog.
 
-## Current build & release flow (v1.1.1, Sideloady 0.80 base)
+## Current build & release flow (v1.1.2, Sideloady 0.80 base)
 
 Two artifacts are published per release:
 
@@ -76,6 +90,16 @@ Two artifacts are published per release:
 | `Sideloadly-Cert-Installer.pkg` | Same app into `/Applications`, plus `zsign` (arm64) and its OpenSSL dylibs in `/usr/local/libexec/zsign` with a `/usr/local/bin/zsign` wrapper |
 
 ```bash
+# 0. Rebuild the app from the 0.80 backup — NEVER package build/Sideloadly-Cert.app
+#    blindly. The engine source (src/slcert/native) lives only in the 0.80 worktree;
+#    v1.1.1 shipped a stale dylib because the release was zipped from an old build.
+python3 bin/sideloadly-cert-patcher \
+    --source ~/Backups/Sideloadly-Cert/2026-11-30_pre-0.80-port/Sideloadly-0.80-stock-autoupdated.app \
+    --output build/Sideloadly-Cert-fix.app
+# Engine sanity gate (must print Packing/Unpacking/Install -):
+strings -a build/Sideloadly-Cert-fix.app/Contents/Frameworks/libslcert.dylib | grep -E 'Packing:|Unpacking:|Install - '
+codesign --verify --deep --strict build/Sideloadly-Cert-fix.app
+
 # 1. Zip (no AppleDouble junk)
 xattr -cr Sideloadly-Cert.app
 COPYFILE_DISABLE=1 ditto -c -k --keepParent Sideloadly-Cert.app Sideloadly-Cert-macOS.zip
@@ -96,5 +120,5 @@ is required for any new base version, otherwise the dylib logs
 `code addresses out of range` / `engine slot %s does not match this build` and stays disabled.
 
 Website: `sideloadlycert.de` (pi-voice, self-hosted at `/download/`). Use **versioned filenames**
-(`Sideloadly-Cert-Installer-v1.1.1.pkg`) — Cloudflare caches `/download/` for 4 h, so reusing a
+(`Sideloadly-Cert-Installer-v1.1.2.pkg`) — Cloudflare caches `/download/` for 4 h, so reusing a
 filename serves the previous build to new visitors.
