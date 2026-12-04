@@ -8,7 +8,7 @@
     <title>Sideloadly-Cert · Native .p12 &amp; .mobileprovision Signing for Sideloadly macOS</title>
     <meta
       name="description"
-      content="Sign any iOS IPA inside Sideloadly v0.72 using your own Apple Developer .p12 certificate and .mobileprovision profile. Drag and drop under Advanced Options."
+      content="Sign any iOS IPA inside Sideloadly v0.80 using your own Apple Developer .p12 certificate and .mobileprovision profile. Drag and drop under Advanced Options."
     />
     <meta property="og:title" content="Sideloadly-Cert · Native .p12 Certificate Signing for macOS" />
     <meta
@@ -16,7 +16,11 @@
       content="Drop your .p12 and .mobileprovision directly into Sideloadly Advanced Options. No Apple ID login prompts, full entitlements, 365-day certificate validity."
     />
     <meta property="og:type" content="website" />
-    <meta property="og:image" content="./assets/sideloadly-cert-overview.png" />
+    <meta property="og:image" content="https://sideloadlycert.de/assets/sideloadly-cert-overview.png?v=102" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:image" content="https://sideloadlycert.de/assets/sideloadly-cert-overview.png?v=102" />
+    <link rel="icon" href="/assets/favicon.ico?v=2" sizes="any" />
+    <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -37,7 +41,7 @@
             </svg>
           </span>
           <span>Sideloadly-Cert</span>
-          <span class="brand-version">v0.72 · macOS</span>
+          <span class="brand-version">v0.80 · v1.1.0</span>
         </a>
 
         <nav aria-label="Primary">
@@ -50,11 +54,11 @@
         </nav>
 
         <a
-          href="/download/Sideloadly-Cert-macOS.zip"
+          href="/download/Sideloadly-Cert-Installer-v1.1.0.pkg"
           class="nav-cta-bracket"
         >
           <span class="led-dot" aria-hidden="true"></span>
-          <span>Download .app</span>
+          <span>Download Installer</span>
         </a>
       </div>
     </header>
@@ -67,7 +71,7 @@
             <!-- Element 1: Eyebrow (#1 of 2 allowed on page) -->
             <div class="eyebrow-kicker">
               <span class="led-dot" aria-hidden="true"></span>
-              <span>MACOS NATIVE QT5 DYLIB PROXY · V1.0.0</span>
+              <span>NATIVE CERTIFICATE ENGINE · SIDELOADLY 0.80 · V1.1.0</span>
             </div>
 
             <!-- Element 2: Headline -->
@@ -84,7 +88,7 @@
             <div class="hero-cta-cluster">
               <div class="cta-action-row">
                 <a
-                  href="/download/Sideloadly-Cert-macOS.zip"
+                  href="/download/Sideloadly-Cert-Installer-v1.1.0.pkg"
                   class="hardware-download-btn"
                 >
                   <span class="btn-main-label">
@@ -93,9 +97,9 @@
                       <polyline points="7 10 12 15 17 10"></polyline>
                       <line x1="12" y1="15" x2="12" y2="3"></line>
                     </svg>
-                    <span>Download .app</span>
+                    <span>Download Installer</span>
                   </span>
-                  <span class="btn-badge-meta">61 MB · ZIP</span>
+                  <span class="btn-badge-meta">46 MB · PKG</span>
                 </a>
 
                 <a
@@ -137,7 +141,7 @@
                   Certificate Drop Zone
                 </button>
               </div>
-              <span class="stage-readout">Sideloadly! v0.72 · macOS Universal</span>
+              <span class="stage-readout">Sideloadly! v0.80 · macOS Universal</span>
             </div>
 
             <div class="hero-layered-rig" id="hero-rig">
@@ -152,11 +156,11 @@
               <div class="window-showcase-frame">
                 <img
                   id="hero-screenshot"
-                  src="./assets/sideloadly-cert-overview.png"
-                  alt="Sideloadly-Cert v0.72 full macOS window with Apple Developer Certificate panel expanded under Advanced Options"
+                  src="./assets/sideloadly-cert-overview.png?v=102"
+                  alt="Sideloadly-Cert v0.80 full macOS window with Apple Developer Certificate panel expanded under Advanced Options"
                   class="app-screenshot-img"
-                  width="996"
-                  height="1490"
+                  width="1200"
+                  height="1846"
                 />
 
                 <div class="stage-caption-bar">
@@ -205,7 +209,7 @@
           <div class="section-header-stack">
             <h2 class="section-title">Test the Advanced Options panel right here.</h2>
             <p class="section-subtitle">
-              Click a sample developer certificate preset on the left (or drag any <code>.p12</code> and <code>.mobileprovision</code> file onto the dark Qt5 panel) to see how Sideloadly-Cert validates your identity.
+              Select a sample preset to walk through the certificate panel. This browser demo uses example data and shows only the names of dropped files. The macOS app performs the actual signing.
             </p>
           </div>
 
@@ -332,7 +336,7 @@
                 </p>
               </div>
               <img
-                src="./assets/sideloadly-cert-panel.png"
+                src="./assets/sideloadly-cert-panel.png?v=102"
                 alt="Close-up of the Sideloadly-Cert Qt5 panel inside Advanced Options"
                 class="bento-screenshot-crop"
                 loading="lazy"
@@ -486,9 +490,9 @@
         <div class="container">
           <div class="terminal-install-card">
             <div>
-              <h2 class="section-title">Ready in 15 seconds on macOS.</h2>
+              <h2 class="section-title">Install Sideloadly-Cert on macOS</h2>
               <p class="section-subtitle">
-                Download the pre-built <code>Sideloadly-Cert.app</code> bundle, move it to <code>/Applications</code>, and clear the macOS quarantine attribute so the injected Qt5 dylib loads cleanly.
+                Install the pre-built <code>Sideloadly-Cert.app</code> (Sideloadly v0.80) with the installer — it also installs <code>zsign</code>, so certificate signing works straight away. Prefer a plain bundle? <a href="/download/Sideloadly-Cert-macOS-v1.1.0.zip">Download the .app ZIP</a> instead.
               </p>
             </div>
 
@@ -499,9 +503,12 @@
                   Copy Commands
                 </button>
               </div>
-              <pre class="terminal-pre" id="terminal-cmd-text"><code>unzip ~/Downloads/Sideloadly-Cert-macOS.zip -d /Applications
-xattr -cr /Applications/Sideloadly-Cert.app
-open /Applications/Sideloadly-Cert.app</code></pre>
+              <pre class="terminal-pre" id="terminal-cmd-text"><code>sudo installer -pkg ~/Downloads/Sideloadly-Cert-Installer-v1.1.0.pkg -target /
+open /Applications/Sideloadly-Cert.app
+
+# ZIP alternative (Intel Macs: brew install zsign)
+unzip ~/Downloads/Sideloadly-Cert-macOS-v1.1.0.zip -d /Applications
+xattr -cr /Applications/Sideloadly-Cert.app</code></pre>
             </div>
           </div>
 
@@ -509,12 +516,12 @@ open /Applications/Sideloadly-Cert.app</code></pre>
             <div>
               <h2 class="final-band-title">Get Sideloadly-Cert.app for macOS</h2>
               <p class="final-band-sub">
-                Includes pre-patched Sideloadly v0.72 + native Qt5 certificate panel + CLI signing tools.
+                Includes patched Sideloadly v0.80, the native certificate engine, and zsign (Apple Silicon). The built-in self-updater is disabled, so Sideloadly can no longer replace this build with a stock version. On Intel Macs, run <code>brew install zsign</code> once. Bring your own <code>.p12</code> and matching <code>.mobileprovision</code>.
               </p>
             </div>
 
             <a
-              href="/download/Sideloadly-Cert-macOS.zip"
+              href="/download/Sideloadly-Cert-Installer-v1.1.0.pkg"
               class="hardware-download-btn"
             >
               <span class="btn-main-label">
@@ -523,9 +530,9 @@ open /Applications/Sideloadly-Cert.app</code></pre>
                   <polyline points="7 10 12 15 17 10"></polyline>
                   <line x1="12" y1="15" x2="12" y2="3"></line>
                 </svg>
-                <span>Download .app</span>
+                <span>Download Installer</span>
               </span>
-              <span class="btn-badge-meta">v1.0.0 · 61 MB</span>
+              <span class="btn-badge-meta">v1.1.0 · 46 MB · PKG</span>
             </a>
           </div>
 
@@ -533,14 +540,14 @@ open /Applications/Sideloadly-Cert.app</code></pre>
             <div>Sideloadly-Cert · Open-source macOS certificate signing extension</div>
             <div class="footer-links">
               <a href="https://github.com/timurabi3/Sideloady-with-cert-signing" target="_blank" rel="noopener noreferrer">GitHub Repository</a>
-              <a href="https://github.com/timurabi3/Sideloady-with-cert-signing/releases/tag/v1.0.1\" target="_blank" rel="noopener noreferrer">Release v1.0.1</a>
+              <a href="https://github.com/timurabi3/Sideloady-with-cert-signing/releases/tag/v1.1.0" target="_blank" rel="noopener noreferrer">Release v1.1.0</a>
             </div>
           </footer>
         </div>
       </section>
     </main>
 
-    <script src="./app.js" defer></script>
+    <script src="./app.js?v=110" defer></script>
   </body>
 </html>
 

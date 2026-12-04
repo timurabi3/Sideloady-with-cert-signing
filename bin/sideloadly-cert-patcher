@@ -18,6 +18,7 @@ import pathlib
 import shutil
 import subprocess
 import sys
+from typing import Optional
 
 
 PROJECT_ROOT = pathlib.Path(__file__).resolve().parent.parent

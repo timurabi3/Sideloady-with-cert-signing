@@ -7,7 +7,7 @@
 
 | # | Version | Status | Notes |
 |---|---------|--------|-------|
-| 1 | **macOS (Intel binary, runs on Silicon via Rosetta 2)** | ✅ **SHIPPED — v1.0.2** | The ONLY possible macOS build today. Works on Intel Macs AND Apple Silicon (M1–M5) through Rosetta 2. |
+| 1 | **macOS (Intel binary, runs on Silicon via Rosetta 2)** | ✅ **SHIPPED — v1.1.0** | Built on **Sideloadly 0.80** with the native `libslcert.dylib` engine and the self-updater stubbed out. Works on Intel Macs AND Apple Silicon (M1–M5) through Rosetta 2. |
 | 2 | **macOS Apple Silicon (native arm64)** | ⛔ **BLOCKED — waiting on upstream** | Sideloadly itself has NO arm64/universal build (verified: installed v0.72 is x86_64-only; sideloadly.io changelog has zero arm64 mentions — all "Apple Silicon" entries are about sideloading ONTO M-series Macs). We cannot create a Silicon-native version of a closed-source Intel app. |
 | 3 | **Windows 10/11** | ⛔ **BLOCKED — needs new engineering** | Official Sideloadly for Windows exists, but our cert-signing feature is a macOS dylib injection (proxy dylib + Python hook + Qt5 symbol binding). A Windows port needs a different injection mechanism designed from scratch. Later project. |
 
@@ -48,14 +48,47 @@ No reinstall is ever needed because of this dialog.
    trigger the host's Advanced Options handler. Only one Sideloadly can run at a time
    (TCP `127.0.0.1:28811`), and a freshly built bundle needs ~2 min on first launch while
    Rosetta translates it.
+7. **NEVER ship a cert build with Sideloadly's self-updater enabled.** Stock Sideloadly
+   downloads a newer "distro" and replaces the bundle. Two failure modes, both observed:
+   a quarantined download runs from a read-only App Translocation path and dies with
+   `ditto: ... Contents.new: Read-only file system` ("Updating failed!"), and an app in
+   `/Applications` updates successfully — silently replacing the patched build with stock
+   Sideloadly and deleting the certificate engine. In the 0.80 build the Go entry points
+   `sideloadly/updating.CheckForUpdates`, `.CheckAndUpdate` and `.FullUpdate` are overwritten
+   with zero-return stubs (`xor eax,eax; xor ebx,ebx; xor ecx,ecx; xor edi,edi; xor esi,esi; ret`)
+   and the main binary carries `LC_LOAD_DYLIB @executable_path/../Frameworks/libslcert.dylib`.
+   Verify a rebuild by launching it for 3+ minutes and confirming it opens **no** connection
+   to `sideloadly.io` and shows no "Installing new version..." dialog.
 
-## Current build & release flow (version 1)
+## Current build & release flow (v1.1.0, Sideloady 0.80 base)
+
+Two artifacts are published per release:
+
+| Artifact | Contents |
+|---|---|
+| `Sideloadly-Cert-macOS.zip` | Patched `Sideloadly-Cert.app` (stock 0.80 + `libslcert.dylib` + `slcert.json`, updater stubs) |
+| `Sideloadly-Cert-Installer.pkg` | Same app into `/Applications`, plus `zsign` (arm64) and its OpenSSL dylibs in `/usr/local/libexec/zsign` with a `/usr/local/bin/zsign` wrapper |
 
 ```bash
-./bin/sideloadly-cert-patcher --source /Applications/Sideloadly.app --output /Applications/Sideloadly-Cert.app
-cd /tmp && ditto -c -k --sequesterRsrc --keepParent /Applications/Sideloadly-Cert.app Sideloadly-Cert-macOS.zip
-gh release create vX.Y.Z build/Sideloadly-Cert-macOS.zip --title ... --notes ...
+# 1. Zip (no AppleDouble junk)
+xattr -cr Sideloadly-Cert.app
+COPYFILE_DISABLE=1 ditto -c -k --keepParent Sideloadly-Cert.app Sideloadly-Cert-macOS.zip
+
+# 2. Pkg (app + bundled zsign)
+pkgbuild --root pkgroot --scripts scripts --identifier de.sideloadlycert.installer \
+         --version X.Y.Z --install-location / --ownership recommended Sideloadly-Cert-Installer.pkg
+
+# 3. Release + website
+gh release create vX.Y.Z Sideloadly-Cert-Installer.pkg Sideloadly-Cert-macOS.zip --notes-file notes.md
 ```
 
-Website: `sideloadlycert.de` (pi-voice, self-hosted zip at `/download/` — see
-`~/.zcode` project memory or `48_Websites/sideloadlycert.de/` for deployment detail).
+`libslcert.dylib` (x86_64, ~154 KB) is the closed binary of the native certificate engine; it
+is shipped inside the app and can be extracted from any release zip. `Resources/slcert.json`
+holds absolute slot addresses (`anchor`, `engine`, `topofstack`, `slots`, `callbacks`) that are
+valid **only** for the exact `Sideloadly` executable it was generated against — regenerating it
+is required for any new base version, otherwise the dylib logs
+`code addresses out of range` / `engine slot %s does not match this build` and stays disabled.
+
+Website: `sideloadlycert.de` (pi-voice, self-hosted at `/download/`). Use **versioned filenames**
+(`Sideloadly-Cert-Installer-v1.1.0.pkg`) — Cloudflare caches `/download/` for 4 h, so reusing a
+filename serves the previous build to new visitors.

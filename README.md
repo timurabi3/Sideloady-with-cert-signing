@@ -35,17 +35,26 @@ This mod adds a native **Apple Developer Certificate (`.p12` + `.mobileprovision
 
 ## Download & Install (`.app`)
 
-### Option 1 — Download Ready-to-Use `.app` (Recommended)
+> **v1.1.0 is built on Sideloadly 0.80 and ships with Sideloadly's self-updater disabled**, so the app can no longer replace itself with a stock Sideloadly build. The older v1.0.x downloads were based on 0.72 and broke on first launch when the updater kicked in.
+
+### Option 1 — Installer package (recommended)
+
+1. [**Download `Sideloadly-Cert-Installer.pkg`**](https://github.com/timurabi3/Sideloady-with-cert-signing/releases/latest/download/Sideloadly-Cert-Installer.pkg) and run it.
+   It installs `Sideloadly-Cert.app` into `/Applications` and bundles `zsign` (Apple Silicon) at `/usr/local`, so certificate signing works without Homebrew.
+2. Open `/Applications/Sideloadly-Cert.app`.
+
+### Option 2 — Download the `.app` (ZIP)
 
 1. [**Download `Sideloadly-Cert-macOS.zip` from Releases**](https://github.com/timurabi3/Sideloady-with-cert-signing/releases/latest/download/Sideloadly-Cert-macOS.zip).
 2. Unzip it and drag **`Sideloadly-Cert.app`** into `/Applications`.
-3. If macOS Gatekeeper asks on first launch, run this once in Terminal:
+3. Certificate signing needs `zsign` (`brew install zsign`). Intel Macs always need this — the installer's bundled zsign is arm64 only.
+4. If macOS Gatekeeper asks on first launch, run this once in Terminal:
    ```bash
    xattr -cr /Applications/Sideloadly-Cert.app
    open /Applications/Sideloadly-Cert.app
    ```
 
-### Option 2 — Patch Your Existing `Sideloadly.app`
+### Option 3 — Patch Your Existing `Sideloadly.app`
 
 If you already have `/Applications/Sideloadly.app` installed and want to build the patched `.app` yourself:
 

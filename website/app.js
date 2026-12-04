@@ -33,12 +33,16 @@
 
   const views = {
     overview: {
-      src: "./assets/sideloadly-cert-overview.png",
-      alt: "Sideloadly-Cert v0.72 full macOS window with Apple Developer Certificate panel expanded under Advanced Options",
+      src: "./assets/sideloadly-cert-overview.png?v=102",
+      width: 1200,
+      height: 1846,
+      alt: "Sideloadly-Cert v0.80 full macOS window with Apple Developer Certificate panel expanded under Advanced Options",
       caption: "Full macOS window: Apple ID selector bound to local .p12 certificate"
     },
     panel: {
-      src: "./assets/sideloadly-cert-panel.png",
+      src: "./assets/sideloadly-cert-panel.png?v=102",
+      width: 1200,
+      height: 424,
       alt: "Close-up of the Apple Developer Certificate (.p12 + .mobileprovision) group box inside Sideloadly Advanced Options",
       caption: "Advanced Options close-up: .p12 + .mobileprovision drop zone and status bar"
     }
@@ -57,6 +61,8 @@
       tab.setAttribute("aria-selected", "true");
 
       screenshotImg.src = views[targetView].src;
+      screenshotImg.width = views[targetView].width;
+      screenshotImg.height = views[targetView].height;
       screenshotImg.alt = views[targetView].alt;
       if (stageCaption) {
         stageCaption.textContent = views[targetView].caption;
