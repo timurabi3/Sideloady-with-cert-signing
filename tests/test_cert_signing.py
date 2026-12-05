@@ -22,18 +22,44 @@ from __future__ import annotations
 import importlib.machinery
 import importlib.util
 import json
+import os
 import pathlib
 import plistlib
 import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 import zipfile
 
+sys.dont_write_bytecode = True
 PROJECT_ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(PROJECT_ROOT / "src"))
 
 import sideloadly_cert_hook as cert_hook  # noqa: E402
+from slcert import gopatch  # noqa: E402
+
+REAL_HOME = pathlib.Path.home()
+REAL_CERT_DIR = cert_hook.DEFAULT_CERT_FOLDER
+_TEST_HOME = tempfile.TemporaryDirectory(prefix="sl_test_home_")
+TEST_HOME = pathlib.Path(_TEST_HOME.name)
+cert_hook.CONFIG_DIR = TEST_HOME / ".sideloadly-cert"
+cert_hook.CONFIG_PATH = cert_hook.CONFIG_DIR / "config.json"
+cert_hook.UI_STATE_PATH = cert_hook.CONFIG_DIR / "ui_state.json"
+
+# Pristine official bundles used as patcher inputs (override with env vars).
+STOCK_GO_APP = pathlib.Path(os.environ.get("SL_STOCK_GO_APP", str(
+    REAL_HOME / "Backups/Sideloadly-Cert/2026-11-30_pre-0.80-port/Sideloadly-0.80-stock-autoupdated.app")))
+STOCK_PY_APP = pathlib.Path(os.environ.get("SL_STOCK_PY_APP", "/Applications/Sideloadly.app"))
+
+
+if REAL_CERT_DIR.is_dir():  # subprocesses that discover certificates inside the test home
+    (TEST_HOME / "Desktop").mkdir(exist_ok=True)
+    (TEST_HOME / "Desktop" / REAL_CERT_DIR.name).symlink_to(REAL_CERT_DIR)
+
+
+def has_python_engine(app: pathlib.Path) -> bool:
+    return (app / "Contents/Frameworks/sideloadly.dylib").exists()
 
 _loader = importlib.machinery.SourceFileLoader(
     "sideloadly_cert_sign", str(PROJECT_ROOT / "bin" / "sideloadly-cert-sign")
@@ -44,16 +70,17 @@ cert_sign_mod = importlib.util.module_from_spec(_sign_spec)
 _sign_spec.loader.exec_module(cert_sign_mod)
 
 
-def create_minimal_ios_ipa(ipa_path: pathlib.Path, bundle_id: str = "com.example.testapp") -> pathlib.Path:
+def create_minimal_ios_ipa(ipa_path: pathlib.Path, bundle_id: str = "com.example.testapp",
+                           name: str = "TestApp") -> pathlib.Path:
     """Build a valid minimal arm64 iOS .ipa bundle for signing tests."""
     with tempfile.TemporaryDirectory(prefix="sl_ipa_build_") as tmp:
         tmp_dir = pathlib.Path(tmp)
-        app_dir = tmp_dir / "Payload" / "TestApp.app"
+        app_dir = tmp_dir / "Payload" / f"{name}.app"
         app_dir.mkdir(parents=True, exist_ok=True)
 
         c_src = tmp_dir / "main.c"
         c_src.write_text("int main(void) { return 0; }\n", encoding="utf-8")
-        bin_path = app_dir / "TestApp"
+        bin_path = app_dir / name
 
         sdk_proc = subprocess.run(
             ["/usr/bin/xcrun", "--sdk", "iphoneos", "--show-sdk-path"],
@@ -83,11 +110,11 @@ def create_minimal_ios_ipa(ipa_path: pathlib.Path, bundle_id: str = "com.example
 
         info_plist = {
             "CFBundleDevelopmentRegion": "en",
-            "CFBundleDisplayName": "TestApp",
-            "CFBundleExecutable": "TestApp",
+            "CFBundleDisplayName": name,
+            "CFBundleExecutable": name,
             "CFBundleIdentifier": bundle_id,
             "CFBundleInfoDictionaryVersion": "6.0",
-            "CFBundleName": "TestApp",
+            "CFBundleName": name,
             "CFBundlePackageType": "APPL",
             "CFBundleShortVersionString": "1.0.0",
             "CFBundleVersion": "1",
@@ -120,6 +147,7 @@ class SideloadlyCertSigningTests(unittest.TestCase):
         self.assertIsNotNone(pkey_obj)
         self.assertTrue(len(matched_pw) >= 1)
 
+    @unittest.skipUnless(has_python_engine(STOCK_PY_APP), "needs a Sideloadly 0.72 (Python engine) bundle")
     def test_02_sideloadly_engine_signing_end_to_end(self) -> None:
         prof = cert_hook.discover_cert_folder(cert_hook.DEFAULT_CERT_FOLDER)
         assert prof is not None
@@ -129,11 +157,14 @@ class SideloadlyCertSigningTests(unittest.TestCase):
             unsigned_ipa = create_minimal_ios_ipa(tmp_dir / "unsigned.ipa", "com.example.demo")
             signed_ipa = tmp_dir / "signed_sideloadly.ipa"
 
-            report = cert_sign_mod.sign_ipa_with_sideloadly_engine(
-                profile=prof,
-                input_ipa=unsigned_ipa,
-                output_ipa=signed_ipa,
-            )
+            # The embedded-Python runner inherits $HOME: keep it out of the real home.
+            with unittest.mock.patch.dict(os.environ, {"HOME": str(TEST_HOME)}):
+                report = cert_sign_mod.sign_ipa_with_sideloadly_engine(
+                    profile=prof,
+                    input_ipa=unsigned_ipa,
+                    output_ipa=signed_ipa,
+                    app_bundle_path=STOCK_PY_APP,
+                )
             self.assertTrue(report["codesign_valid"])
             self.assertEqual(report["team_identifier"], prof.team_id)
             self.assertTrue(
@@ -226,6 +257,93 @@ class SideloadlyCertSigningTests(unittest.TestCase):
         self.assertNotIn(" ", st_both["active_account_label"])
         self.assertIn("\u00a0", st_both["active_account_label"])
         self.assertIn(prof.team_id, st_both["active_account_label"])
+
+    @unittest.skipUnless((STOCK_GO_APP / "Contents/MacOS/Sideloadly").is_file(), "needs a pristine Sideloadly 0.80+")
+    def test_06_go_patcher_disables_updates_and_adds_library(self) -> None:
+        exe = STOCK_GO_APP / "Contents/MacOS/Sideloadly"
+        macho = gopatch.MachO(exe.read_bytes())
+        funcs = gopatch.GoFuncs(macho)
+        self.assertFalse(gopatch.updater_is_disabled(macho, funcs))
+        offsets = gopatch.engine_offsets(macho, funcs)
+        self.assertEqual(set(offsets["callbacks"]), {"progress", "ask", "dismiss", "anisette"})
+        for slot in offsets["slots"].values():
+            self.assertEqual(macho.u64(slot["slot"]), slot["target"])
+        self.assertEqual(len(gopatch.disable_auto_update(macho, funcs)), len(gopatch.UPDATER_FUNCTIONS))
+        self.assertTrue(gopatch.updater_is_disabled(macho, funcs))
+        for name in gopatch.UPDATER_FUNCTIONS:
+            self.assertEqual(macho.read(funcs.get(name)[0], 11), gopatch.RETURN_ZEROS)
+        macho.add_load_dylib("@executable_path/../Frameworks/libslcert.dylib")
+        reparsed = gopatch.MachO(bytes(macho.data))
+        self.assertIn("@executable_path/../Frameworks/libslcert.dylib", reparsed.load_dylibs)
+        with self.assertRaises(gopatch.PatchError):
+            reparsed.add_load_dylib("@executable_path/../Frameworks/libslcert.dylib")
+
+    def test_07_native_certificate_module(self) -> None:
+        if not REAL_CERT_DIR.is_dir():
+            self.skipTest("certificate folder not available")
+        with tempfile.TemporaryDirectory(prefix="sl_native_") as tmp:
+            tmp_dir = pathlib.Path(tmp)
+            home = tmp_dir / "home"
+            (home / "Desktop").mkdir(parents=True)
+            (home / "Desktop" / "apple dev certificate").symlink_to(REAL_CERT_DIR)
+            throwaway = tmp_dir / "throwaway"
+            throwaway.mkdir()
+            password = "slcert-test-only"
+            env = dict(os.environ, SLCERT_TEST_PW=password)
+            subprocess.run(["/usr/bin/openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2",
+                            "-subj", "/CN=SLCert Test/OU=TESTTEAM01", "-keyout", str(throwaway / "k.pem"),
+                            "-out", str(throwaway / "c.pem")], check=True, capture_output=True)
+            subprocess.run(["/usr/bin/openssl", "pkcs12", "-export", "-inkey", str(throwaway / "k.pem"),
+                            "-in", str(throwaway / "c.pem"), "-out", str(throwaway / "throwaway.p12"),
+                            "-passout", "env:SLCERT_TEST_PW"], check=True, capture_output=True, env=env)
+            (throwaway / "k.pem").unlink()
+            (throwaway / "throwaway.mobileprovision").write_bytes(plistlib.dumps({
+                "TeamName": "SLCert Test Team", "TeamIdentifier": ["TESTTEAM01"], "Name": "throwaway",
+                "UUID": "00000000-0000-0000-0000-000000000000",
+                "Entitlements": {"application-identifier": "TESTTEAM01.*"},
+            }))
+            binary = tmp_dir / "native_cert_test"
+            native = PROJECT_ROOT / "src" / "slcert" / "native"
+            # Same architecture as Sideloadly (x86_64, under Rosetta on Apple Silicon):
+            # tools spawned from an x86_64 process run their x86_64 slices.
+            subprocess.run(["/usr/bin/clang++", "-arch", "x86_64", "-std=c++17", "-fobjc-arc", "-Wall",
+                            "-framework", "Cocoa", "-framework", "Security",
+                            "-I", str(native), str(native / "slcert_cert.mm"),
+                            str(PROJECT_ROOT / "tests" / "native_cert_test.mm"), "-o", str(binary)], check=True)
+            unsigned = create_minimal_ios_ipa(tmp_dir / "unsigned.ipa", "com.example.nativedemo")
+            signed = tmp_dir / "native_signed.ipa"
+            run_env = dict(os.environ, HOME=str(home), CFFIXED_USER_HOME=str(home))
+            proc = subprocess.run([str(binary), str(throwaway), password, str(unsigned), str(signed)],
+                                  env=run_env, capture_output=True, text=True, check=True)
+            result = json.loads(proc.stdout)
+            prof = cert_hook.discover_cert_folder(REAL_CERT_DIR)
+            assert prof is not None
+            self.assertEqual(result["existing_team"], prof.team_id)
+            self.assertTrue(result["existing_unlocks"], "PASSWORD.txt resolution failed")
+            self.assertTrue(result["signing_enabled_default"])
+            self.assertTrue(result["sign_ok"], result.get("sign_error"))
+            self.assertIn("Packing:", result["sign_stages"])  # the UI gets signing progress
+            self.assertTrue(result["cancel_stops"])  # Cancel stops signing and leaves no file
+            report = cert_sign_mod.verify_signed_ipa(signed)
+            self.assertTrue(report["codesign_valid"])
+            self.assertEqual(report["team_identifier"], prof.team_id)
+            self.assertEqual(report["embedded_profile"].get("uuid"), prof.uuid)
+            self.assertEqual(report["bundle_id"], "com.example.nativedemo")
+            expected = {"after_clear": "idle", "after_p12": "staged", "after_both_no_password": "need_password",
+                        "after_wrong_password": "error", "after_right_password": "active",
+                        "active_team": "TESTTEAM01", "bundle_mode_persisted": "match_profile"}
+            for key, value in expected.items():
+                self.assertEqual(result[key], value, key)
+            self.assertFalse(result["cleared_has_profile"])
+            self.assertFalse(result["error_mentions_password"])
+            self.assertTrue(result["label_uses_nbsp"])
+            self.assertTrue(result["disabled_persisted"])
+            self.assertEqual(result["config_mode"], "600")
+            # Never let the password reach an assertion message. A very short one would
+            # match unrelated text, so only distinctive passwords can be checked this way.
+            secret = prof.load_credentials()[2]
+            if len(secret) >= 4:
+                self.assertFalse(secret in proc.stdout + proc.stderr, "certificate password leaked into output")
 
 
 if __name__ == "__main__":

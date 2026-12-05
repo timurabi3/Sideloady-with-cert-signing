@@ -72,7 +72,7 @@ TOOLS = [
     },
     {
         "name": "sign_ipa_with_cert",
-        "description": "Sign an iOS .ipa file with a local Apple Developer Certificate (.p12 + .mobileprovision) using Sideloadly's native engine or zsign.",
+        "description": "Sign an iOS .ipa file with a local Apple Developer Certificate (.p12 + .mobileprovision) using zsign (or a Sideloadly 0.72 engine).",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -85,7 +85,7 @@ TOOLS = [
                 "engine": {
                     "type": "string",
                     "enum": ["sideloadly", "zsign"],
-                    "description": "Signing engine to use (sideloadly or zsign).",
+                    "description": "Signing engine: zsign (default) or sideloadly (needs a Sideloadly 0.72 app).",
                 },
                 "bundle_id_mode": {
                     "type": "string",
@@ -137,7 +137,9 @@ def _handle_tool_call(name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
         return {
             "app_path": str(app_path),
             "exists": app_path.is_dir(),
-            "is_patched_with_cert_signing": orig_dylib.is_file() and hook_py.is_file(),
+            "is_patched_with_cert_signing": (orig_dylib.is_file() and hook_py.is_file())
+            or (orig_dylib.parent / "libslcert.dylib").is_file(),
+            "has_slcert_dylib": (orig_dylib.parent / "libslcert.dylib").is_file(),
             "has_sideloadly_orig_dylib": orig_dylib.is_file(),
             "has_sideloadly_cert_hook_py": hook_py.is_file(),
             "macho_summary": file_out.strip(),
@@ -149,7 +151,7 @@ def _handle_tool_call(name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
         if prof is None:
             raise ValueError(f"No .p12 + .mobileprovision found in {cert_dir}")
         prof.bundle_id_mode = arguments.get("bundle_id_mode", "keep_original")
-        engine = arguments.get("engine", "sideloadly")
+        engine = arguments.get("engine", "zsign")
         if engine == "sideloadly":
             return cert_sign_mod.sign_ipa_with_sideloadly_engine(
                 profile=prof,

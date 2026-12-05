@@ -5,10 +5,11 @@ sideloadly-cert-sign
 ~~~~~~~~~~~~~~~~~~~~
 CLI & verification tool for Apple Developer Certificate (.p12 + .mobileprovision)
 IPA signing. Supports two backends:
-  1. `sideloadly`: Drives the patched Sideloadly v0.72 native `GuiImpactor` + `signpipe`
-     engine in-process via an x86_64 C/Python bridge.
-  2. `zsign`: Drives `/opt/homebrew/bin/zsign` directly using the same `.p12`,
-     `.mobileprovision`, and password resolution logic.
+  1. `zsign` (default): Drives `/opt/homebrew/bin/zsign` using the same `.p12`,
+     `.mobileprovision`, and password resolution logic. Sideloadly-Cert 0.80+ signs
+     with zsign too.
+  2. `sideloadly`: Drives a Sideloadly v0.72 (or older) embedded `GuiImpactor` +
+     `signpipe` engine. Sideloadly 0.80 removed Python, so this needs a 0.72 bundle.
 """
 
 from __future__ import annotations
@@ -139,8 +140,9 @@ def sign_ipa_with_zsign(
         str(profile.prov_path),
         "-o",
         str(output_ipa),
+        # Level 1: zsign level 6 re-deflates the whole IPA and is ~2.4x slower for ~5% less size.
         "-z",
-        "6",
+        "1",
     ]
     if matched_pw:
         cmd.extend(["-p", matched_pw])
@@ -178,11 +180,15 @@ def sign_ipa_with_sideloadly_engine(
     ]
     chosen_app: Optional[pathlib.Path] = None
     for c in candidates:
-        if c and pathlib.Path(c).is_dir():
+        # Only bundles with the embedded Python engine (0.72 and older) work here.
+        if c and (pathlib.Path(c) / "Contents/Frameworks/sideloadly.dylib").is_file():
             chosen_app = pathlib.Path(c).resolve()
             break
     if chosen_app is None:
-        raise FileNotFoundError("Neither Sideloadly-Cert.app nor /Applications/Sideloadly.app found.")
+        raise FileNotFoundError(
+            "The 'sideloadly' engine needs a Sideloadly 0.72 (or older) app; 0.80 removed "
+            "its Python engine. Use --engine zsign."
+        )
 
     input_ipa = input_ipa.expanduser().resolve()
     output_ipa = output_ipa.expanduser().resolve()
@@ -358,8 +364,8 @@ def main() -> int:
     p_sign.add_argument(
         "--engine",
         choices=("sideloadly", "zsign"),
-        default="sideloadly",
-        help="Signing backend to use (default: sideloadly)",
+        default="zsign",
+        help="Signing backend to use (default: zsign; 'sideloadly' needs a 0.72 app)",
     )
     p_sign.add_argument(
         "--bundle-id-mode",

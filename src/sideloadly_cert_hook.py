@@ -946,8 +946,9 @@ def _standalone_signpipe_complete(
                 str(ent_file),
                 "-o",
                 str(out_ipa),
+                # Level 1: level 6 is ~2.4x slower for ~5% less size.
                 "-z",
-                "6",
+                "1",
                 str(in_ipa),
             ],
             check=True,

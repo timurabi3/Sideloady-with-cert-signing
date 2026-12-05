@@ -3,140 +3,204 @@
 """
 sideloadly-cert-patcher
 ~~~~~~~~~~~~~~~~~~~~~~~
-Creates a standalone patched `Sideloadly-Cert.app` bundle (or patches a target bundle
-with automatic backup) by compiling `src/sideloadly_dylib_proxy.mm` into an x86_64
-Mach-O dylib, relocating the original `Frameworks/sideloadly.dylib` to
-`Frameworks/sideloadly_orig.dylib`, installing `src/sideloadly_cert_hook.py` into
-`Frameworks/`, and ad-hoc signing the resulting `.app` bundle.
+Builds a standalone `Sideloadly-Cert.app` from an official `Sideloadly.app`, with
+certificate (.p12 + .mobileprovision) signing and **auto-update removed**.
+
+Two Sideloadly architectures are supported, detected from the source bundle:
+
+* **0.80+** (pure Go, no Python): stubs the updater functions, injects
+  `Contents/Frameworks/libslcert.dylib` (built from `src/slcert/native/`) through
+  an extra LC_LOAD_DYLIB, and writes the engine hook offsets (found by Go
+  function name, re-verified at runtime) to `Contents/Resources/slcert.json`.
+* **0.72 and older** (embedded Python): the original `sideloadly.dylib` proxy +
+  Python hook, now also with the updater stubbed.
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import pathlib
+import plistlib
 import shutil
 import subprocess
 import sys
-from typing import Optional
+from typing import List, Optional, Sequence
 
-
+sys.dont_write_bytecode = True
 PROJECT_ROOT = pathlib.Path(__file__).resolve().parent.parent
 SRC_DIR = PROJECT_ROOT / "src"
+NATIVE_DIR = SRC_DIR / "slcert" / "native"
 PROXY_MM = SRC_DIR / "sideloadly_dylib_proxy.mm"
 HOOK_PY = SRC_DIR / "sideloadly_cert_hook.py"
+DYLIB_NAME = "libslcert.dylib"
+DYLIB_INSTALL_NAME = f"@executable_path/../Frameworks/{DYLIB_NAME}"
+DEFAULT_PORT = "28811"
+sys.path.insert(0, str(SRC_DIR))
+
+from slcert import gopatch  # noqa: E402
 
 
+def run(cmd: Sequence[str]) -> None:
+    subprocess.run([str(c) for c in cmd], check=True)
+
+
+def app_version(app: pathlib.Path) -> str:
+    with open(app / "Contents" / "Info.plist", "rb") as fh:
+        return str(plistlib.load(fh).get("CFBundleShortVersionString", "?"))
+
+
+def refuse_if_running(app: pathlib.Path) -> None:
+    exe = str(app / "Contents" / "MacOS" / "Sideloadly")
+    ps = subprocess.run(["/bin/ps", "-axo", "command="], capture_output=True, text=True).stdout
+    if any(line.startswith(exe) for line in ps.splitlines()):
+        raise SystemExit(f"[!] {app} is running. Quit it first, then run the patcher again.")
+
+
+def copy_bundle(source: pathlib.Path, target: pathlib.Path) -> None:
+    refuse_if_running(target)
+    if target.exists():
+        shutil.rmtree(target)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    run(["/usr/bin/ditto", source, target])
+
+
+def codesign(paths: Sequence[pathlib.Path], app: pathlib.Path) -> None:
+    run(["/usr/bin/xattr", "-cr", app])
+    for path in paths:
+        run(["/usr/bin/codesign", "--force", "--sign", "-", path])
+    run(["/usr/bin/codesign", "--force", "--deep", "--sign", "-", app])
+    run(["/usr/bin/codesign", "--verify", "--deep", "--strict", app])
+
+
+# ---------------------------------------------------------------------------
+# 0.80+ (Go)
+# ---------------------------------------------------------------------------
+def build_native_dylib(
+    output: pathlib.Path,
+    frameworks: pathlib.Path,
+    extra_sources: Sequence[pathlib.Path] = (),
+    defines: Sequence[str] = (),
+) -> None:
+    sources = sorted(NATIVE_DIR.glob("*.mm")) + [pathlib.Path(p) for p in extra_sources]
+    cmd: List[str] = [
+        "/usr/bin/clang++", "-arch", "x86_64", "-mmacosx-version-min=11.0", "-dynamiclib",
+        "-std=c++17", "-fobjc-arc", "-O2", "-Wall", "-Wno-unused-function", "-I", str(NATIVE_DIR),
+        "-framework", "Cocoa", "-framework", "Security", f"-F{frameworks}",
+        "-framework", "QtWidgets", "-framework", "QtGui", "-framework", "QtCore",
+        # No -undefined dynamic_lookup: a missing Qt symbol must fail the build.
+        "-install_name", DYLIB_INSTALL_NAME, "-o", str(output),
+    ]
+    cmd += [f"-D{d}" for d in defines] + [str(s) for s in sources]
+    run(cmd)
+
+
+def patch_go_bundle(
+    source: pathlib.Path,
+    target: pathlib.Path,
+    test_port: Optional[str] = None,
+    extra_sources: Sequence[pathlib.Path] = (),
+    defines: Sequence[str] = (),
+) -> pathlib.Path:
+    exe_rel = pathlib.Path("Contents/MacOS/Sideloadly")
+    macho = gopatch.MachO((source / exe_rel).read_bytes())
+    if DYLIB_INSTALL_NAME in macho.load_dylibs:
+        raise SystemExit(f"[!] {source} is already patched. Use an official Sideloadly.app as --source.")
+    funcs = gopatch.GoFuncs(macho)
+    offsets = gopatch.engine_offsets(macho, funcs)  # read before any patching
+    disabled = gopatch.disable_auto_update(macho, funcs)
+    if "SLCERT_TEST_DRY_INSTALL" in defines:  # test copies must never install anywhere
+        gopatch.stub_function(macho, funcs, gopatch.MAC_INSTALLER)
+        print("[test] installing to this Mac is disabled in this test copy")
+    if test_port and test_port != DEFAULT_PORT:  # isolated test instances only
+        if len(test_port) != len(DEFAULT_PORT):
+            raise SystemExit("--test-port must have 5 digits")
+        macho.data = bytearray(bytes(macho.data).replace(DEFAULT_PORT.encode(), test_port.encode()))
+    macho.add_load_dylib(DYLIB_INSTALL_NAME)
+
+    copy_bundle(source, target)
+    (target / exe_rel).write_bytes(bytes(macho.data))
+    (target / "Contents/Resources/slcert.json").write_text(json.dumps(offsets, indent=1))
+    dylib = target / "Contents/Frameworks" / DYLIB_NAME
+    build_native_dylib(dylib, target / "Contents/Frameworks", extra_sources, defines)
+    codesign([dylib], target)
+
+    check = gopatch.MachO((target / exe_rel).read_bytes())
+    if not gopatch.updater_is_disabled(check, gopatch.GoFuncs(check)):
+        raise SystemExit("[!] auto-update verification failed on the built app")
+    print(f"[+] Auto-update disabled ({len(disabled)} updater functions return 'up to date')")
+    return target
+
+
+# ---------------------------------------------------------------------------
+# 0.72 and older (embedded Python)
+# ---------------------------------------------------------------------------
 def build_proxy_dylib(output_dylib: pathlib.Path, frameworks_dir: Optional[pathlib.Path] = None) -> None:
     """Compile `sideloadly_dylib_proxy.mm` as an x86_64 Mach-O dynamic library."""
     fw_search = frameworks_dir or output_dylib.parent
-    cmd = [
-        "/usr/bin/clang++",
-        "-arch",
-        "x86_64",
-        "-dynamiclib",
-        "-std=c++17",
-        "-fobjc-arc",
-        "-framework",
-        "Cocoa",
-        f"-F{fw_search}",
-        "-framework",
-        "QtWidgets",
-        "-framework",
-        "QtGui",
-        "-framework",
-        "QtCore",
-        "-Wl,-rpath,@executable_path/../Frameworks",
-        "-Wl,-undefined,dynamic_lookup",
-        "-install_name",
-        "@executable_path/../Frameworks/sideloadly.dylib",
-        str(PROXY_MM),
-        "-o",
-        str(output_dylib),
-    ]
-    subprocess.run(cmd, check=True)
+    run([
+        "/usr/bin/clang++", "-arch", "x86_64", "-dynamiclib", "-std=c++17", "-fobjc-arc",
+        "-framework", "Cocoa", f"-F{fw_search}", "-framework", "QtWidgets", "-framework", "QtGui",
+        "-framework", "QtCore", "-Wl,-rpath,@executable_path/../Frameworks",
+        "-Wl,-undefined,dynamic_lookup", "-install_name", "@executable_path/../Frameworks/sideloadly.dylib",
+        PROXY_MM, "-o", output_dylib,
+    ])
 
 
-def patch_app_bundle(
-    source_app: pathlib.Path,
-    target_app: pathlib.Path,
-    in_place: bool = False,
-) -> pathlib.Path:
-    source_app = source_app.expanduser().resolve()
-    if not source_app.is_dir():
-        raise FileNotFoundError(f"Source app bundle not found: {source_app}")
-
-    if not in_place:
-        target_app = target_app.expanduser().resolve()
-        if target_app.exists():
-            shutil.rmtree(target_app)
-        shutil.copytree(source_app, target_app, symlinks=True)
-    else:
-        target_app = source_app
-
-    fw_dir = target_app / "Contents" / "Frameworks"
+def patch_python_bundle(source: pathlib.Path, target: pathlib.Path) -> pathlib.Path:
+    copy_bundle(source, target)
+    fw_dir = target / "Contents" / "Frameworks"
     orig_dylib = fw_dir / "sideloadly_orig.dylib"
     active_dylib = fw_dir / "sideloadly.dylib"
-    hook_dest = fw_dir / "sideloadly_cert_hook.py"
-
-    if not active_dylib.exists() and not orig_dylib.exists():
-        raise FileNotFoundError(f"sideloadly.dylib not found in {fw_dir}")
-
-    # Preserve original `sideloadly.dylib` as `sideloadly_orig.dylib`
     if not orig_dylib.exists():
         shutil.move(str(active_dylib), str(orig_dylib))
+    build_proxy_dylib(active_dylib, fw_dir)
+    shutil.copy2(HOOK_PY, fw_dir / "sideloadly_cert_hook.py")
+    exe = target / "Contents/MacOS/Sideloadly"
+    macho = gopatch.MachO(exe.read_bytes())
+    gopatch.disable_auto_update(macho, gopatch.GoFuncs(macho))
+    exe.write_bytes(bytes(macho.data))
+    codesign([orig_dylib, active_dylib], target)
+    print("[+] Auto-update disabled")
+    return target
 
-    # Compile proxy dylib into `Frameworks/sideloadly.dylib`
-    build_proxy_dylib(active_dylib)
 
-    # Install Python certificate hook into `Frameworks/sideloadly_cert_hook.py`
-    shutil.copy2(HOOK_PY, hook_dest)
-
-    # Clear quarantine attributes and ad-hoc sign the modified binaries & app bundle
-    subprocess.run(["/usr/bin/xattr", "-cr", str(target_app)], check=False)
-    subprocess.run(
-        ["/usr/bin/codesign", "--force", "--sign", "-", str(orig_dylib)],
-        check=True,
-    )
-    subprocess.run(
-        ["/usr/bin/codesign", "--force", "--sign", "-", str(active_dylib)],
-        check=True,
-    )
-    subprocess.run(
-        ["/usr/bin/codesign", "--force", "--deep", "--sign", "-", str(target_app)],
-        check=True,
-    )
-    return target_app
+def patch_app_bundle(source_app: pathlib.Path, target_app: pathlib.Path, **go_options) -> pathlib.Path:
+    source = source_app.expanduser().resolve()
+    target = target_app.expanduser().resolve()
+    if not source.is_dir():
+        raise FileNotFoundError(f"Source app bundle not found: {source}")
+    if source == target:
+        raise SystemExit("[!] --output must differ from --source (the original is never modified)")
+    frameworks = source / "Contents" / "Frameworks"
+    legacy = (frameworks / "sideloadly.dylib").exists() or (frameworks / "sideloadly_orig.dylib").exists()
+    print(f"[*] Source: Sideloadly {app_version(source)} ({'Python engine' if legacy else 'Go engine'})")
+    if legacy:
+        if (frameworks / "sideloadly_orig.dylib").exists():
+            raise SystemExit("[!] source is already patched. Use an official Sideloadly.app as --source.")
+        return patch_python_bundle(source, target)
+    return patch_go_bundle(source, target, **go_options)
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Build or patch Sideloadly.app with local Apple Developer Certificate (.p12 + .mobileprovision) signing."
+        description="Build Sideloadly-Cert.app (certificate signing, auto-update disabled) from Sideloadly.app."
     )
-    parser.add_argument(
-        "--source",
-        default="/Applications/Sideloadly.app",
-        help="Path to original Sideloadly.app (default: /Applications/Sideloadly.app)",
-    )
-    parser.add_argument(
-        "--output",
-        default=str(PROJECT_ROOT / "build" / "Sideloadly-Cert.app"),
-        help="Output path for patched Sideloadly-Cert.app",
-    )
-    parser.add_argument(
-        "--in-place",
-        action="store_true",
-        help="Patch the source app bundle in place (backs up sideloadly.dylib to sideloadly_orig.dylib)",
-    )
+    parser.add_argument("--source", default="/Applications/Sideloadly.app", help="official Sideloadly.app")
+    parser.add_argument("--output", default=str(PROJECT_ROOT / "build" / "Sideloadly-Cert.app"))
+    parser.add_argument("--test-port", help=argparse.SUPPRESS)  # isolated test instances
+    parser.add_argument("--extra-source", action="append", default=[], help=argparse.SUPPRESS)
+    parser.add_argument("--define", action="append", default=[], help=argparse.SUPPRESS)
     args = parser.parse_args()
-
-    out_path = pathlib.Path(args.output)
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    patched = patch_app_bundle(
-        source_app=pathlib.Path(args.source),
-        target_app=out_path,
-        in_place=args.in_place,
-    )
+    options = {}
+    if args.test_port or args.extra_source or args.define:
+        options = {
+            "test_port": args.test_port,
+            "extra_sources": [pathlib.Path(p) for p in args.extra_source],
+            "defines": args.define,
+        }
+    patched = patch_app_bundle(pathlib.Path(args.source), pathlib.Path(args.output), **options)
     print(f"[+] Patched Sideloadly bundle ready at: {patched}")
     return 0
 
