@@ -36,6 +36,14 @@ This mod adds a native **Apple Developer Certificate (`.p12` + `.mobileprovision
 
 ## Download & Install (`.app`)
 
+### One-line install (macOS)
+
+Downloads the latest `Sideloadly-Cert.app` into `/Applications`, clears Gatekeeper quarantine, and opens it:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/timurabi3/Sideloady-with-cert-signing/main/install.sh | bash
+```
+
 > **v1.1.2 is built on Sideloadly 0.80 and ships with Sideloadly's self-updater disabled**, so the app can no longer replace itself with a stock Sideloadly build. It also signs large IPAs roughly twice as fast (zsign compression level 1 instead of 6), and the progress bar now reports real signing and install progress instead of staying at 0 %. The older v1.0.x downloads were based on 0.72 and broke on first launch when the updater kicked in.
 
 ### Option 1 — Installer package (recommended)
